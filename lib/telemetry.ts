@@ -20,8 +20,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { Band, VisualRiskBand } from './types.js';
-import type { DecisionRule } from './evidence.js';
+import type { Band, VisualRiskBand } from '../core/types.js';
+import type { DecisionRule } from '../core/evidence.js';
 
 // ---------------------------------------------------------------------------
 // Event type catalog

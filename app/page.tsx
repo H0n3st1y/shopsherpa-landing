@@ -403,16 +403,6 @@ export default async function Page() {
                     <p className="text-white/50 text-sm">pay once, yours forever</p>
                   </div>
                 </div>
-                <div className="mt-8 max-w-xs">
-                  <div className="flex justify-between text-xs text-white/50 font-mono mb-2">
-                    <span>184 of 500 spots claimed</span>
-                    <span>316 left</span>
-                  </div>
-                  <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-                    <div className="h-full bg-[#1d9e75] rounded-full" style={{ width: "36.8%" }} />
-                  </div>
-                  <p className="text-xs text-white/30 mt-2 font-mono">Early adopter pricing, limited</p>
-                </div>
               </div>
               <div className="md:w-72 flex flex-col gap-5">
                 <ul className="space-y-3 text-sm text-white/80">
@@ -680,7 +670,7 @@ export default async function Page() {
           </ScrollFade>
           <ScrollFade delay={150}>
             <p className="text-white/75 text-lg mb-10 leading-relaxed">
-              316 lifetime spots left at $9.99. Goes to $14.99 a month at launch this fall.
+              Lock in $9.99 for life. Goes to $14.99 a month at launch.
             </p>
           </ScrollFade>
           <ScrollFade delay={300}>
@@ -703,7 +693,7 @@ export default async function Page() {
           </ScrollFade>
           <ScrollFade delay={550}>
             <p className="mt-10 text-xs text-white/35 font-mono">
-              1,800+ proprietary fraud patterns, no spam, unsubscribe anytime
+              No spam, unsubscribe anytime
             </p>
           </ScrollFade>
         </div>

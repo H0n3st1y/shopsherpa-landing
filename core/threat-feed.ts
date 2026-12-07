@@ -2,8 +2,8 @@
  * ShopSherpa Threat Feed — categorized blocklist lookup.
  *
  * Backs the strong-danger `malicious_feed_hit` and weak `dropship_marker`
- * evidence signals (see lib/signals.ts). The data is generated from feed
- * snapshots by scripts/ingest-threat-feed.mjs into lib/threat-feed.data.ts.
+ * evidence signals (see core/signals.ts). The data is generated from feed
+ * snapshots by scripts/ingest-threat-feed.mjs (not in this repo yet) into core/threat-feed.data.ts.
  *
  * Categories
  * ──────────
@@ -24,7 +24,7 @@
  *                      innogy.e-docssign.net both match e-docssign.net).
  *
  * This module is pure and deterministic — no network calls. The decision engine
- * (lib/evidence.ts) stays the single source of truth for verdicts.
+ * (core/evidence.ts) stays the single source of truth for verdicts.
  */
 
 import { HOST_BLOCKLIST, DOMAIN_BLOCKLIST } from './threat-feed.data.js';

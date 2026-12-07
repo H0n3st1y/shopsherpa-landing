@@ -1,6 +1,6 @@
 /**
  * Shared types for the ShopSherpa backend.
- * Keep in sync with the extension's src/lib/types.ts.
+ * Keep in sync with the extension's src/core/types.ts.
  */
 
 export type Band = 'safe' | 'caution' | 'danger';
@@ -65,7 +65,7 @@ export interface ScorePayload {
   evidenceChain?: import('./evidence.js').EvidenceItem[];
   /**
    * Which decision rule produced this verdict.
-   * See DecisionRule in lib/evidence.ts.
+   * See DecisionRule in core/evidence.ts.
    */
   decisionRule?: import('./evidence.js').DecisionRule;
   /** One-sentence explanation citing the dominant evidence tier. */

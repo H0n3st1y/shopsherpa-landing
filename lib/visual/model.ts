@@ -26,7 +26,7 @@ import * as ort from 'onnxruntime-node';
 import fs from 'fs';
 import path from 'path';
 import { preprocessImage } from './preprocess.js';
-import type { VisualModelResult, VisualRiskBand } from '../types.js';
+import type { VisualModelResult, VisualRiskBand } from '../../core/types.js';
 
 // ---------------------------------------------------------------------------
 // Configuration — loaded from sidecar JSON files

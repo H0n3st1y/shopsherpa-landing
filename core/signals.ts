@@ -3,7 +3,7 @@
  *
  * Each function examines one aspect of the URL, domain, or page hints and
  * returns zero or more EvidenceItem values. Evidence items are fed into the
- * decision engine (lib/evidence.ts) — they never directly determine the band.
+ * decision engine (core/evidence.ts) — they never directly determine the band.
  *
  * Evidence tier catalogue
  * ────────────────────────
@@ -60,12 +60,29 @@ export interface ParsedUrl {
   path: string;
 }
 
+/**
+ * Two-label public suffixes. Without these, "amazon.co.uk" resolved to the
+ * registrable domain "co.uk", so registry lookups missed and spoof patterns
+ * like "paypal-secure.co.uk" slipped past signalSpoofPattern.
+ * Not a full Public Suffix List; extend as real traffic shows gaps.
+ */
+const MULTI_LABEL_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk',
+  'com.au', 'net.au', 'org.au',
+  'co.nz', 'co.jp', 'co.kr', 'co.in', 'co.za', 'co.id', 'co.il',
+  'com.br', 'com.mx', 'com.ar', 'com.tr', 'com.cn', 'com.hk', 'com.sg',
+  'com.my', 'com.ph', 'com.tw', 'com.vn', 'com.co', 'com.pe', 'com.ng',
+]);
+
 export function parseUrl(rawUrl: string): ParsedUrl {
   const u = new URL(rawUrl);
-  const hostname = u.hostname.toLowerCase();
+  const hostname = u.hostname.toLowerCase().replace(/\.$/, '');
   const parts    = hostname.split('.');
   const tld      = parts[parts.length - 1];
-  const domain   = parts.slice(-2).join('.');
+  const lastTwo  = parts.slice(-2).join('.');
+  const domain   = MULTI_LABEL_SUFFIXES.has(lastTwo) && parts.length >= 3
+    ? parts.slice(-3).join('.')
+    : lastTwo;
   return { hostname, domain, tld, path: u.pathname };
 }
 
@@ -153,7 +170,7 @@ export function signalAllowedCheckoutDomain(
 
 /**
  * Threat-feed lookup — matches the URL's hostname against the categorized
- * blocklist (lib/threat-feed.ts, seeded from OpenPhish + scam-shop/dropship
+ * blocklist (core/threat-feed.ts, seeded from OpenPhish + scam-shop/dropship
  * feeds via scripts/ingest-threat-feed.mjs).
  *
  * Tier by category:
@@ -446,6 +463,23 @@ export function collectEvidence(
     signalRiskyTld(parsed.tld),
     signalDropshipMarkers(parsed, hints),
     signalThinPolicies(hints),
+  ];
+  return items.filter((e): e is EvidenceItem => e !== null);
+}
+
+/**
+ * URL-only evidence: everything that can be derived from the URL and the
+ * server's own registry and threat feed, with no client page hints.
+ * Used when a caller (e.g. /visual-scan, or an API client) sends no hints,
+ * so missing hints are never read as "no checkout form" and the like.
+ */
+export function collectUrlEvidence(parsed: ParsedUrl): EvidenceItem[] {
+  const items: (EvidenceItem | null)[] = [
+    signalVerifiedMerchant(parsed.domain),
+    signalLongLivedDomain(parsed.hostname),
+    signalThreatFeedHit(parsed),
+    signalSpoofPattern(parsed.domain, parsed.hostname),
+    signalRiskyTld(parsed.tld),
   ];
   return items.filter((e): e is EvidenceItem => e !== null);
 }

@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
               Thanks for joining the Plus waitlist. We'll send you one note when Plus launches and one if the lifetime tier is about to sell out. Nothing else.
             </p>
             <p style="line-height: 1.6; color: #4a4a4a; margin: 0 0 24px;">
-              If you don't want to wait, you can lock in lifetime access for $9.99 right now. There are 184 spots left.
+              If you don't want to wait, you can lock in lifetime access for $9.99 right now.
             </p>
             <a href="https://shopsherpa.ai/#pricing" style="display: inline-block; padding: 12px 24px; background: #2e6273; color: white; text-decoration: none; border-radius: 999px; font-weight: 500;">
               Pre-order lifetime
