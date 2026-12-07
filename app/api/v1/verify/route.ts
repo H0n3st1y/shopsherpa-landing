@@ -16,7 +16,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verify, VerifyInputError, parseUrl } from '@/core/index.js';
 import { lookupDomainAge } from '@/lib/domain-age';
-import { rateLimitKeys, rateLimitRequest } from '@/lib/security/rate-limit';
+import { getClientIp, networkBucket } from '@/lib/security/ip';
+import { apiRateLimit } from '@/lib/security/api-rate-limit';
 import { safeLogError } from '@/lib/security/response';
 
 const API_VERSION = '2026-12-07';
@@ -60,20 +61,19 @@ export async function POST(req: NextRequest) {
 }
 
 async function handle(req: NextRequest, rawUrl: string) {
-  try {
-    const keys = await rateLimitKeys(req, 'v1-verify');
-    const limited = await rateLimitRequest(req, [
-      { name: 'v1-verify:ip',      limit: 60,  windowSeconds: 10 * 60, keyParts: [keys.route, keys.ip] },
-      { name: 'v1-verify:network', limit: 600, windowSeconds: 10 * 60, keyParts: [keys.route, keys.network] },
-    ]);
-    if (limited) {
-      for (const [k, v] of Object.entries(CORS)) limited.headers.set(k, v);
-      return limited;
+  const ip = getClientIp(req);
+  for (const [name, key, limit] of [
+    ['v1-verify:ip', ip, 60],
+    ['v1-verify:net', networkBucket(ip), 600],
+  ] as const) {
+    const r = await apiRateLimit(name, key, limit, 10 * 60);
+    if (!r.allowed) {
+      const retry = Math.max(1, Math.ceil((r.resetAt - Date.now()) / 1000));
+      return json({ error: 'rate_limited', message: 'Too many requests. Try again later.' }, 429, {
+        'Retry-After': String(retry),
+        'X-RateLimit-Limit': String(limit),
+      });
     }
-  } catch (err) {
-    // Same policy as the other routes: rate limiter down means fail closed.
-    safeLogError('v1 verify rate limit failed', err);
-    return json({ error: 'unavailable', message: 'Try again shortly.' }, 503);
   }
 
   let domain: string;
@@ -102,7 +102,9 @@ async function handle(req: NextRequest, rawUrl: string) {
     url:      rawUrl,
     domain:   result.url.domain,
     verdict:  result.verdict,
-    score:    result.score,
+    // The legacy band scores a no-signal store ~89. For agents, "unverified"
+    // must not look safe, so it is capped at 50.
+    score:    result.verdict === 'unverified' ? Math.min(result.score, 50) : result.score,
     summary:  result.explanation,
     reasons:  result.evidence.map(({ id, tier, direction, confidence, label, detail }) =>
       ({ id, tier, direction, confidence, label, detail })),

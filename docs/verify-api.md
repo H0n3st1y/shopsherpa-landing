@@ -40,7 +40,7 @@ POST https://shopsherpa.org/api/v1/verify      {"url": "https://store.example/pr
 | `caution`    | Some risk signals (young domain, risky TLD, ...). Ask the human, show `reasons`. |
 | `danger`     | Threat-feed hit, impersonation domain, or two medium signals agree. Do not pay. |
 
-`score` is 0 to 100, higher is safer. Use `verdict` for decisions; `score` is for display.
+`score` is 0 to 100, higher is safer. `unverified` is capped at 50. Use `verdict` for decisions; `score` is for display.
 
 ## What it checks today
 
@@ -56,8 +56,7 @@ If the RDAP lookup fails, `checks.domainAge.status` is `"unavailable"` and the v
 | status | error            | meaning |
 |--------|------------------|---------|
 | 400    | `invalid_request` / `invalid_url` | Missing url, or not an absolute http(s) URL. |
-| 429    |                  | Rate limited: 60 requests per 10 minutes per IP. See `Retry-After`. |
-| 503    | `unavailable`    | Rate limiter unreachable; retry shortly. |
+| 429    | `rate_limited`   | 60 requests per 10 minutes per IP. See `Retry-After`. |
 
 ## Not in v1
 
