@@ -2,11 +2,12 @@
 
 Is this store real? ShopSherpa scores online stores for scam risk.
 
-The scoring engine lives in [`core/`](core/README.md) and has no web framework in it, so the browser extension API (here) and the upcoming Verify API and MCP server can all call the same `verify()`.
+The scoring engine lives in [`core/`](core/README.md) and has no web framework in it, so the browser extension API, the Verify API and the upcoming MCP server can all call the same `verify()`.
 
 ## Layout
 
 - `core/`: scoring engine. Pure TypeScript, tested.
+- `app/api/v1/verify`: public Verify API ([docs](docs/verify-api.md)).
 - `app/api/extension/*`: endpoints the browser extension calls (`scan`, `visual-scan`, `report`, `feedback`).
 - `lib/visual/`: ONNX screenshot model, feeds a medium-tier signal into `core/`.
 - `app/` (pages), `components/`: the marketing site at shopsherpa.org.

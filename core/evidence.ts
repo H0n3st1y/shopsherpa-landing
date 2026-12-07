@@ -82,7 +82,8 @@ export type EvidenceId =
   | 'urgency_wording'           // urgency markers without corroborating pricing
   | 'risky_tld'                 // TLD disproportionately abused by scam stores
   | 'dropship_marker'           // dropship/reship storefront fingerprint (legal-but-higher-risk)
-  | 'thin_policies';            // no visible return policy or contact info
+  | 'thin_policies'             // no visible return policy or contact info
+  | 'young_domain';             // registrable domain registered recently (RDAP)
 
 /** Which rule produced this verdict. Used for explanation and auditability. */
 export type DecisionRule =

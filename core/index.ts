@@ -27,9 +27,15 @@ export {
   evidenceToSignals,
   parseUrl,
   signalVisualRisk,
+  signalDomainAge,
+  domainAgeDays,
+  DOMAIN_AGE_NEW_DAYS,
+  DOMAIN_AGE_YOUNG_DAYS,
+  type DomainAge,
   type PageHints,
   type ParsedUrl,
 } from './signals.js';
 export { lookupMerchant, VERIFIED_MERCHANTS, type MerchantEntry } from './merchants.js';
 export { lookupThreatFeed, type ThreatCategory, type ThreatHit } from './threat-feed.js';
 export * from './types.js';
+export { parseRdapRegistration } from './rdap.js';

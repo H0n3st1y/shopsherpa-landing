@@ -467,6 +467,73 @@ export function collectEvidence(
   return items.filter((e): e is EvidenceItem => e !== null);
 }
 
+// ---------------------------------------------------------------------------
+// ── Domain age (data fetched outside core, passed in) ─────────────────────
+// ---------------------------------------------------------------------------
+
+/** Registration data for a registrable domain, looked up by the caller's transport (RDAP). */
+export interface DomainAge {
+  /** ISO-8601 registration date. */
+  createdAt: string;
+  /** Where the date came from, e.g. "rdap". */
+  source: string;
+}
+
+/** Days old under which a domain counts as brand-new (medium) or young (weak). */
+export const DOMAIN_AGE_NEW_DAYS   = 30;
+export const DOMAIN_AGE_YOUNG_DAYS = 180;
+
+export function domainAgeDays(age: DomainAge, now: Date): number | null {
+  const created = Date.parse(age.createdAt);
+  if (Number.isNaN(created)) return null;
+  return Math.floor((now.getTime() - created) / 86_400_000);
+}
+
+/**
+ * Emit danger evidence for recently registered domains. Scam stores are
+ * typically spun up, used for weeks, and abandoned.
+ *
+ *   < 30 days   medium danger  (two medium signals together reach danger)
+ *   < 180 days  weak danger
+ *
+ * Old age never emits safe evidence: plenty of scam stores sit on aged or
+ * expired-and-re-registered domains. Missing or unparseable data emits
+ * nothing (the verdict then stays "unverified" at best). Registry merchants
+ * are skipped, as with the threat feed.
+ */
+export function signalDomainAge(
+  parsed: ParsedUrl,
+  age: DomainAge | null | undefined,
+  now: Date,
+): EvidenceItem | null {
+  if (!age) return null;
+  if (lookupMerchant(parsed.domain)) return null;
+  const days = domainAgeDays(age, now);
+  if (days === null || days < 0) return null;
+
+  if (days < DOMAIN_AGE_NEW_DAYS) {
+    return {
+      id:         'young_domain',
+      tier:       'medium',
+      direction:  'danger',
+      confidence: 0.7,
+      label:      `Domain registered ${days} day${days === 1 ? '' : 's'} ago`,
+      detail:     `${parsed.domain} was registered on ${age.createdAt.slice(0, 10)}. Most scam stores use domains under a month old.`,
+    };
+  }
+  if (days < DOMAIN_AGE_YOUNG_DAYS) {
+    return {
+      id:         'young_domain',
+      tier:       'weak',
+      direction:  'danger',
+      confidence: 0.5,
+      label:      `Domain is ${Math.floor(days / 30)} months old`,
+      detail:     `${parsed.domain} was registered on ${age.createdAt.slice(0, 10)}. Young domains carry more risk than established ones.`,
+    };
+  }
+  return null;
+}
+
 /**
  * URL-only evidence: everything that can be derived from the URL and the
  * server's own registry and threat feed, with no client page hints.

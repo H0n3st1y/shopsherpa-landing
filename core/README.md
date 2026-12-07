@@ -26,6 +26,7 @@ This folder is the product. Everything else in the repo is a transport or a mark
 - `signals.ts`: one function per signal, plus URL parsing.
 - `merchants.ts`: the verified-merchant registry.
 - `threat-feed.ts`, `threat-feed.data.ts`: blocklist lookup and the generated snapshot.
+- `rdap.ts`: pure parser for RDAP registration dates (the fetch is in `lib/domain-age.ts`).
 - `types.ts`: shared types and band metadata.
 
 ## Known gaps (next steps for the Verify API)
@@ -33,4 +34,4 @@ This folder is the product. Everything else in the repo is a transport or a mark
 - The merchant registry is 10 big brands, all `.com`. `trusted` will be rare until it grows.
 - The threat feed is a static snapshot and the ingest script is not in this repo.
 - `parseUrl` handles common two-label suffixes (co.uk, com.au, ...), not the full Public Suffix List.
-- No domain age, WHOIS, or certificate data yet. Those are the next signals worth adding.
+- Domain age (RDAP) is in; WHOIS privacy, certificate and hosting data are not.

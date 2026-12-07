@@ -28,6 +28,9 @@ import {
   collectUrlEvidence,
   evidenceToSignals,
   parseUrl,
+  signalDomainAge,
+  domainAgeDays,
+  type DomainAge,
   type PageHints,
   type ParsedUrl,
 } from './signals.js';
@@ -66,6 +69,11 @@ export interface VerifyInput {
   /** Extra evidence from other detectors (e.g. visual model) or carried over
    *  from an earlier scan. Safe-direction items and duplicate ids are dropped. */
   extraEvidence?: EvidenceItem[];
+  /** Registration date for the URL's registrable domain, looked up by the
+   *  server (never taken from an API caller). null/undefined = unknown. */
+  domainAge?: DomainAge | null;
+  /** Clock for age math. Defaults to now; tests pass a fixed date. */
+  now?: Date;
 }
 
 export interface VerifyResult {
@@ -85,6 +93,8 @@ export interface VerifyResult {
   /** Legacy six-slot view for the browser extension. */
   signals: Signal[];
   decision: DecisionRecord;
+  /** Domain age in days, or null when unknown. */
+  domainAgeDays: number | null;
 }
 
 export function verify(input: VerifyInput): VerifyResult {
@@ -101,9 +111,12 @@ export function verify(input: VerifyInput): VerifyResult {
   }
 
   // No hints means "unknown", not "absent": derive URL evidence only.
+  const now = input.now ?? new Date();
   const derived = input.pageHints
     ? collectEvidence(parsed, { ...DEFAULT_PAGE_HINTS, ...input.pageHints })
     : collectUrlEvidence(parsed);
+  const ageItem = signalDomainAge(parsed, input.domainAge, now);
+  if (ageItem) derived.push(ageItem);
   const seen = new Set<string>(derived.map(e => e.id));
   const extra = (input.extraEvidence ?? []).filter(e => {
     if (e.direction !== 'danger' || seen.has(e.id)) return false;
@@ -131,6 +144,7 @@ export function verify(input: VerifyInput): VerifyResult {
     evidence,
     signals:     evidenceToSignals(evidence),
     decision,
+    domainAgeDays: input.domainAge ? domainAgeDays(input.domainAge, now) : null,
   };
 }
 
