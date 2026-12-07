@@ -1,0 +1,35 @@
+/**
+ * Public surface of the ShopSherpa scoring core.
+ *
+ * Rule for this folder: nothing in core/ may import from app/, lib/,
+ * components/, next, or any network/LLM SDK. `npm test` checks this.
+ */
+
+export {
+  verify,
+  VerifyInputError,
+  DEFAULT_PAGE_HINTS,
+  type Verdict,
+  type VerifyInput,
+  type VerifyResult,
+} from './verify.js';
+export {
+  decide,
+  templateText,
+  type DecisionRecord,
+  type DecisionRule,
+  type EvidenceId,
+  type EvidenceItem,
+} from './evidence.js';
+export {
+  collectEvidence,
+  collectUrlEvidence,
+  evidenceToSignals,
+  parseUrl,
+  signalVisualRisk,
+  type PageHints,
+  type ParsedUrl,
+} from './signals.js';
+export { lookupMerchant, VERIFIED_MERCHANTS, type MerchantEntry } from './merchants.js';
+export { lookupThreatFeed, type ThreatCategory, type ThreatHit } from './threat-feed.js';
+export * from './types.js';

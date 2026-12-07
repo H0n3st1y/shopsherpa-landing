@@ -5,7 +5,7 @@
  *
  * Accepts URL + client-side page hints and returns a ScorePayload.
  * The risk verdict is produced by a deterministic evidence-tier decision
- * engine (lib/evidence.ts) — not by a weighted average.
+ * engine (core/evidence.ts) — not by a weighted average.
  *
  * Evidence tiers
  * ──────────────
@@ -19,7 +19,7 @@
  *   weak (danger)       — noisy; alone can only produce `caution`.
  *     urgency wording, risky TLD, thin policy signals.
  *
- * Decision rules (enforced by lib/evidence.ts — immutable)
+ * Decision rules (enforced by core/evidence.ts — immutable)
  * ─────────────────────────────────────────────────────────
  *   1. Strong danger overrides everything, including verified merchants.
  *   2. Strong safe suppresses medium and weak false positives.
@@ -41,20 +41,8 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { corsHeaders } from '@/lib/cors.js';
-import {
-  BAND_META,
-  type ScorePayload,
-} from '@/lib/types.js';
-import {
-  decide,
-  templateText,
-} from '@/lib/evidence.js';
-import {
-  collectEvidence,
-  evidenceToSignals,
-  parseUrl,
-  type PageHints,
-} from '@/lib/signals.js';
+import type { ScorePayload } from '@/core/types.js';
+import { verify } from '@/core/index.js';
 import { emitWithAlertCheck } from '@/lib/telemetry.js';
 
 // ---------------------------------------------------------------------------
@@ -141,52 +129,36 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400, headers });
   }
 
-  // ── Evidence collection ─────────────────────────────────────────────────
-  const parsed = parseUrl(body.url);
-  const hints  = body.pageHints as PageHints;
+  // ── Scoring core ────────────────────────────────────────────────────
+  // Pure, deterministic. No ML, no LLM, no network calls. See core/verify.ts.
+  let result;
+  try {
+    result = verify({ url: body.url, pageHints: body.pageHints });
+  } catch {
+    return NextResponse.json({ error: 'invalid_request' }, { status: 400, headers });
+  }
+  const { url: parsed, evidence, decision } = result;
 
-  // Collect all evidence items (strong safe/danger + medium + weak)
-  const evidence = collectEvidence(parsed, hints);
-
-  // ── Decision engine ────────────────────────────────────────────────────
-  // Pure, deterministic — no ML, no LLM, no network calls.
-  const decision = decide(evidence);
-
-  // ── Explanation text ────────────────────────────────────────────────────
-  // Template text from the evidence record. The visual-scan route may
-  // optionally rewrite this via LLM after visual inference completes.
-  const { headline, sub } = templateText(decision);
-
-  // ── Backward-compat Signal[] ────────────────────────────────────────────
-  // Map evidence items to the six legacy signal slots the extension expects.
-  const signals = evidenceToSignals(evidence);
-
-  // ── Alert conditions ────────────────────────────────────────────────────
   const triggerAlert = decision.band === 'danger';
-  const alertReason  = triggerAlert
-    ? decision.dominant.label
-    : undefined;
-
-  const { label: bandLabel, color } = BAND_META[decision.band];
+  const alertReason  = triggerAlert ? decision.dominant.label : undefined;
 
   const payload: ScorePayload = {
-    domain:              parsed.hostname.replace(/^www\./, ''),
-    score:               decision.score,
-    band:                decision.band,
-    bandLabel,
-    color,
-    headline,
-    sub,
-    signals,
+    domain:              result.domain,
+    score:               result.score,
+    band:                result.band,
+    bandLabel:           result.bandLabel,
+    color:               result.color,
+    headline:            result.headline,
+    sub:                 result.sub,
+    signals:             result.signals,
     triggerAlert,
     alertReason,
     scannedAt:           new Date().toISOString(),
     cached:              false,
     reports:             { safe: 0, scam: 0 },
-    // New fields — consumed by visual-scan and the extension's detail panel
     evidenceChain:       evidence,
-    decisionRule:        decision.rule,
-    decisionExplanation: decision.explanation,
+    decisionRule:        result.rule,
+    decisionExplanation: result.explanation,
   };
 
   // Telemetry — fire-and-forget, never blocks the response

@@ -10,6 +10,18 @@ const nextConfig: NextConfig = {
     };
     return config;
   },
+  // onnxruntime-node ships binaries for every OS. Vercel runs linux x64, and
+  // bundling the rest made /api/extension/visual-scan ~352 MB, over the
+  // 250 MB function limit, so every deploy since the visual model landed failed.
+  outputFileTracingExcludes: {
+    "/api/extension/visual-scan": [
+      "./node_modules/onnxruntime-node/bin/napi-v*/darwin/**",
+      "./node_modules/onnxruntime-node/bin/napi-v*/win32/**",
+      "./node_modules/onnxruntime-node/bin/napi-v*/linux/arm64/**",
+      "./node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_cuda*",
+      "./node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_tensorrt*",
+    ],
+  },
   outputFileTracingIncludes: {
     "/api/extension/visual-scan": [
       "./lib/visual/model.onnx",

@@ -23,7 +23,6 @@ import { z } from 'zod';
 
 import { corsHeaders } from '@/lib/cors.js';
 import {
-  BAND_META,
   type Band,
   type ScorePayload,
   type VisualFinding,
@@ -31,20 +30,13 @@ import {
   type VisualModelStatus,
   type VisualRiskBand,
   type VisualScanPayload,
-} from '@/lib/types.js';
-import {
-  decide,
-  templateText,
-  type EvidenceItem,
-} from '@/lib/evidence.js';
-import {
-  signalVisualRisk,
-  evidenceToSignals,
-} from '@/lib/signals.js';
+} from '@/core/types.js';
+import { templateText, type EvidenceItem } from '@/core/evidence.js';
+import { parseUrl, signalVisualRisk } from '@/core/signals.js';
+import { verify } from '@/core/index.js';
 import { decodeDataUrl } from '@/lib/visual/preprocess.js';
 import { runVisualModel, MODEL_VERSION } from '@/lib/visual/model.js';
 import { emitWithAlertCheck, emit } from '@/lib/telemetry.js';
-import { parseUrl } from '@/lib/signals.js';
 
 // ---------------------------------------------------------------------------
 // Rate limiting (Upstash — configure UPSTASH_REDIS_REST_URL in .env.local)
@@ -344,35 +336,29 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }, installId ?? undefined).catch(() => {});
   }
 
-  // ── Evidence engine ────────────────────────────────────────────────────────
-  // Recover the existing evidence chain from /scan.
-  // If the client sent an older payload without evidenceChain, fall back to [].
-  const existingEvidence = (body.existingScore.evidenceChain ?? []) as EvidenceItem[];
-
-  // Create a medium evidence item for the visual-risk result.
-  // signalVisualRisk returns null when the band is 'low' (no risk to add).
+  // ── Scoring core ───────────────────────────────────────────────────────────
+  // URL-derived evidence is recomputed server-side. The client's evidenceChain
+  // from /scan is untrusted: verify() keeps only its danger-direction items
+  // (page-hint findings), so a caller can never inject "verified_merchant".
   const visualItem = signalVisualRisk(
     visualResult.visualRiskBand,
     visualResult.visualRiskProbability,
   );
+  const carried = (body.existingScore.evidenceChain ?? []) as EvidenceItem[];
 
-  // Combine: existing URL/domain evidence + visual evidence (if present).
-  const allEvidence: EvidenceItem[] = [
-    ...existingEvidence,
-    ...(visualItem ? [visualItem] : []),
-  ];
-
-  // Deterministic verdict — Rule 2/3 ensures visual (medium) is suppressed for
-  // verified merchants; strong_danger still overrides everything.
-  const decision = decide(allEvidence);
-
-  const { label: bandLabel, color } = BAND_META[decision.band];
+  let result;
+  try {
+    result = verify({
+      url: body.url,
+      extraEvidence: [...carried, ...(visualItem ? [visualItem] : [])],
+    });
+  } catch {
+    return NextResponse.json({ error: 'invalid_request' }, { status: 400, headers });
+  }
+  const { decision, evidence: allEvidence, signals, bandLabel, color } = result;
 
   const triggerAlert = decision.band === 'danger';
   const alertReason  = triggerAlert ? decision.dominant.label : undefined;
-
-  // Backward-compat Signal[] — include visual evidence in the mapped slots.
-  const signals = evidenceToSignals(allEvidence);
 
   // ── LLM explanation rewrite (text only — verdict is already locked) ───────
   // templateText produces the deterministic fallback; LLM may refine wording.

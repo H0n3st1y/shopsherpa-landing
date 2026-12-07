@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import { corsHeaders } from '@/lib/cors.js';
-import { lookupMerchant } from '@/lib/merchants.js';
+import { lookupMerchant } from '@/core/merchants.js';
 import { emit } from '@/lib/telemetry.js';
 
 const ReportRequest = z.object({

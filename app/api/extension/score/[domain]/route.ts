@@ -15,7 +15,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { corsHeaders } from '@/lib/cors.js';
-import type { ScorePayload } from '@/lib/types.js';
+import type { ScorePayload } from '@/core/types.js';
 
 async function getFromCache(_domain: string): Promise<ScorePayload | null> {
   // Phase 1: no persistent cache.
