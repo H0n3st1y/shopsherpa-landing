@@ -17,7 +17,7 @@ describe('domain age', () => {
     const r = verify({
       url: 'https://cheap-sneakers-outlet.com/',
       domainAge: age('2026-12-02T00:00:00Z'),
-      pageHints: { reviewWidgetCount: 4, hasCheckoutForm: true },
+      pageHints: { reviewRedFlags: 2, hasCheckoutForm: true },
       now: NOW,
     });
     expect(r.verdict).toBe('danger');

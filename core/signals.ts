@@ -93,6 +93,20 @@ export interface PageHints {
   priceCount:         number;
   hasUrgencyMarkers:  boolean;
   brandMentions:      string[];
+  // Optional hints. Only the server-side page reader sends these today; the
+  // extension does not. undefined always means "unknown", never "absent".
+  /** Distinct review red flags observed (identical text, imported badges, ...). */
+  reviewRedFlags?:     number;
+  /** Largest discount shown on the page, as a whole percent. */
+  maxDiscountPercent?: number | null;
+  /** How many brands are shown at a discount of 60% or more. */
+  deepDiscountBrands?: number;
+  /** The page is a store page (home, category, product, cart, policy). */
+  isStorePage?:        boolean;
+  /** Return or refund terms were found on the page. */
+  returnPolicyFound?:  boolean;
+  /** An email, phone number or street address was found on the page. */
+  contactFound?:       boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -134,8 +148,8 @@ export function signalLongLivedDomain(hostname: string): EvidenceItem | null {
     tier:       'strong',
     direction:  'safe',
     confidence: 0.92,
-    label:      'Established brand domain',
-    detail:     'This domain matches a known long-lived brand pattern.',
+    label:      'Known brand domain',
+    detail:     'This domain matches a known big-brand domain name. This is a name match, not a domain-age check.',
   };
 }
 
@@ -300,59 +314,50 @@ export function signalVisualRisk(
 }
 
 /**
- * Emit medium-danger evidence when review-widget count suggests fake reviews.
+ * Emit medium-danger evidence when two or more distinct review red flags were
+ * observed on the page (identical review text, five-star walls with no detail,
+ * no names or dates, reviews for a different product, imported badges).
  *
- * Zero reviews: unverifiable — weak signal only.
- * Three or more review widgets: over-engineered social proof — medium concern.
- * One or two: normal — no evidence emitted.
+ * Review-widget count is deliberately ignored: normal stores show 0 to 3
+ * widgets, so the count says nothing about whether reviews are fake.
  */
 export function signalReviewAuthenticity(hints: PageHints): EvidenceItem | null {
-  if (hints.reviewWidgetCount === 0) {
-    return {
-      id:         'review_authenticity',
-      tier:       'weak',
-      direction:  'danger',
-      confidence: 0.42,
-      label:      'No review widget detected',
-      detail:     'No review widget found — authenticity cannot be verified from this scan.',
-    };
-  }
-  if (hints.reviewWidgetCount >= 3) {
-    return {
-      id:         'review_authenticity',
-      tier:       'medium',
-      direction:  'danger',
-      confidence: 0.62,
-      label:      'Excessive review widgets',
-      detail:     `${hints.reviewWidgetCount} review widgets detected — over-engineering social proof is common in scam stores.`,
-    };
-  }
-  return null;  // 1–2 widgets: normal, no signal emitted
+  const flags = hints.reviewRedFlags ?? 0;
+  if (flags < 2) return null;
+  return {
+    id:         'review_authenticity',
+    tier:       'medium',
+    direction:  'danger',
+    confidence: 0.66,
+    label:      'Reviews look fabricated',
+    detail:     `${flags} separate signs of fake reviews were found on the page.`,
+  };
+}
+
+/** True when the page shows a deep discount (60%+) on named brands. */
+function hasDeepBrandDiscount(hints: PageHints): boolean {
+  return (hints.maxDiscountPercent ?? 0) >= 60 && (hints.deepDiscountBrands ?? 0) > 0;
 }
 
 /**
- * Emit medium-danger evidence when many discounted prices coincide with urgency.
+ * Emit medium-danger evidence for the fake discount store pattern: branded
+ * goods at 60% or more off, plus pressure tactics.
  *
- * The combination of priceCount ≥ 10 AND hasUrgencyMarkers is the precise
- * pattern used by fake discount stores. Either alone is only weak.
+ * A plain sale page on a real store has many prices and some urgency, so
+ * price count alone is not enough. The discount fields come from the
+ * server-side page reader; without them this signal never fires.
  */
 export function signalPricingAnomaly(hints: PageHints): EvidenceItem | null {
-  if (hints.priceCount >= 10 && hints.hasUrgencyMarkers) {
-    return {
-      id:         'pricing_anomaly',
-      tier:       'medium',
-      direction:  'danger',
-      confidence: 0.76,
-      label:      'Discount-pressure pricing pattern',
-      detail:     'Many discounted prices combined with urgency markers — classic scam-storefront layout.',
-    };
-  }
-  return null;
+  if (!hasDeepBrandDiscount(hints) || !hints.hasUrgencyMarkers) return null;
+  return {
+    id:         'pricing_anomaly',
+    tier:       'medium',
+    direction:  'danger',
+    confidence: 0.76,
+    label:      'Deep brand discounts with pressure tactics',
+    detail:     `Branded items at up to ${hints.maxDiscountPercent}% off, combined with urgency tactics. This is the classic fake discount store layout.`,
+  };
 }
-
-// ---------------------------------------------------------------------------
-// ── Weak signals ───────────────────────────────────────────────────────────
-// ---------------------------------------------------------------------------
 
 /**
  * Emit weak-danger evidence when urgency markers appear without the corroborating
@@ -362,7 +367,7 @@ export function signalPricingAnomaly(hints: PageHints): EvidenceItem | null {
  */
 export function signalUrgencyWording(hints: PageHints): EvidenceItem | null {
   if (!hints.hasUrgencyMarkers) return null;
-  if (hints.priceCount >= 10) return null;  // captured by pricing_anomaly at medium
+  if (hasDeepBrandDiscount(hints)) return null;  // captured by pricing_anomaly at medium
   return {
     id:         'urgency_wording',
     tier:       'weak',
@@ -417,18 +422,24 @@ export function signalDropshipMarkers(parsed: ParsedUrl, hints: PageHints): Evid
 }
 
 /**
- * Emit weak-danger evidence when there is no checkout form and no checkout
- * redirect — suggesting a thin, possibly fraudulent storefront.
+ * Emit weak-danger evidence for a thin storefront: a store page with no
+ * checkout, no return policy and no contact details at all.
+ *
+ * Every homepage and category page lacks a checkout form, so that alone is
+ * not a signal. The policy and contact fields come from the server-side page
+ * reader; when they are unknown this signal does not fire.
  */
 export function signalThinPolicies(hints: PageHints): EvidenceItem | null {
   if (hints.hasCheckoutForm || hints.hasPaymentRedirect) return null;
+  if (hints.isStorePage !== true) return null;
+  if (hints.returnPolicyFound !== false || hints.contactFound !== false) return null;
   return {
     id:         'thin_policies',
     tier:       'weak',
     direction:  'danger',
     confidence: 0.45,
-    label:      'No checkout or policy signals',
-    detail:     'No checkout form or return-policy indicators found — could be a thin storefront.',
+    label:      'No policies or contact details',
+    detail:     'The store shows no return policy and no email, phone or address. Real shops almost always list at least one.',
   };
 }
 
@@ -577,6 +588,7 @@ export function evidenceToSignals(evidence: EvidenceItem[]): Signal[] {
   const domainEv = (
     byId('malicious_feed_hit') ??
     byId('spoof_pattern') ??
+    byId('brand_claim_mismatch') ??
     byId('long_lived_domain') ??
     byId('risky_tld')
   );
@@ -586,7 +598,8 @@ export function evidenceToSignals(evidence: EvidenceItem[]): Signal[] {
         detail: 'Domain pattern does not match known spoof patterns.' };
 
   // ssl signal: payment redirect or allowed checkout
-  const sslEv = byId('checkout_redirect') ?? byId('allowed_checkout_domain');
+  const sslEv = byId('checkout_redirect') ?? byId('invalid_payment_dest') ??
+    byId('agent_manipulation') ?? byId('allowed_checkout_domain');
   const sslSig: Signal = sslEv
     ? evidenceItemToSignal('ssl', sslEv)
     : { id: 'ssl', pass: true, tier: 'medium', confidence: 0.75,

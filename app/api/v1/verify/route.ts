@@ -6,16 +6,18 @@
  * Thin transport over core/verify.ts plus an RDAP domain-age lookup.
  * Docs: docs/verify-api.md
  *
- * v1 is URL-only on purpose: page hints from callers are not accepted,
- * because an API caller can claim anything about a page.
+ * Page hints from callers are not accepted, because an API caller can claim
+ * anything about a page. When PAGE_READER_ENABLED=1 the server fetches the
+ * page itself and lib/page-reader/ reports what is on it (fail closed).
  */
 
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { verify, VerifyInputError, parseUrl } from '@/core/index.js';
+import { verify, VerifyInputError, parseUrl, lookupMerchant, dropshipEvidence } from '@/core/index.js';
 import { lookupDomainAge } from '@/lib/domain-age';
+import { inspectPage } from '@/lib/page-reader';
 import { getClientIp, networkBucket } from '@/lib/security/ip';
 import { apiRateLimit } from '@/lib/security/api-rate-limit';
 import { safeLogError } from '@/lib/security/response';
@@ -85,11 +87,26 @@ async function handle(req: NextRequest, rawUrl: string) {
     return json({ error: 'invalid_url', message: 'url must be an absolute http(s) URL' }, 400);
   }
 
-  const age = await lookupDomainAge(domain);
+  // Registry merchants are the sellers themselves: skip the paid image search.
+  const [age, { page, original }] = await Promise.all([
+    lookupDomainAge(domain),
+    inspectPage(rawUrl, { skipOriginal: Boolean(lookupMerchant(domain)) }),
+  ]);
+  if (page.status === 'failed') console.warn('[page-reader]', domain, page.reason);
+  if (original.status === 'failed') console.warn('[original-listing]', domain, original.reason);
+
+  const listing = original.status === 'found' ? original.listing : null;
+  const dropship = dropshipEvidence(listing);
+  const pageInput = page.status === 'used' ? page.input : null;
 
   let result;
   try {
-    result = verify({ url: rawUrl, domainAge: age.status === 'found' ? age.age : null });
+    result = verify({
+      url: rawUrl,
+      domainAge: age.status === 'found' ? age.age : null,
+      ...(pageInput ? { pageHints: pageInput.pageHints } : {}),
+      extraEvidence: [...(pageInput?.extraEvidence ?? []), ...(dropship ? [dropship] : [])],
+    });
   } catch (err) {
     if (err instanceof VerifyInputError) {
       return json({ error: 'invalid_url', message: 'url must be an absolute http(s) URL' }, 400);
@@ -114,7 +131,18 @@ async function handle(req: NextRequest, rawUrl: string) {
       domainAge:  age.status === 'found'
         ? { status: 'found', registeredAt: age.age.createdAt, ageDays: result.domainAgeDays }
         : { status: 'unavailable' },
+      pageRead: page.status === 'used'
+        ? { status: 'used', pageType: page.pageType }
+        : page.status === 'failed'
+          ? { status: 'failed', reason: page.reason }
+          : { status: 'off' },
+      originalListing: original.status === 'failed'
+        ? { status: 'failed', reason: original.reason }
+        : { status: original.status },
     },
+    // The wholesale listing this store appears to resell, if found. An agent
+    // can offer it to the person; ShopSherpa never redirects on its own.
+    originalListing: listing,
     rule:       result.rule,
     checkedAt:  new Date().toISOString(),
     apiVersion: API_VERSION,

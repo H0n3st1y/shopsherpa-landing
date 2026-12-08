@@ -180,49 +180,60 @@ async function rewriteExplanation(
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return { ...templateFallback, usedLlm: false, llmFallback: false };
 
-  const prompt = `You are writing user-facing text for a browser security extension.
+  // The verdict is locked before this call. The model only writes words.
+  const system = `You write the short text that explains a store safety verdict to a shopper in a browser extension. The verdict is final. It was decided by rules before you were called, and you cannot change it.
 
-FACTS — do not change any of these values:
-- Overall risk band: ${band}
-- Visual risk level: ${visualBand} (probability: ${visualProb.toFixed(2)})
-- Decision explanation: ${decisionExplanation}
+Write two things:
+- headline: one sentence, under 110 characters.
+- sub: one or two sentences, under 170 characters.
 
-RULES:
-- Write ONLY headline and sub text. Nothing else.
-- Headline: ≤ 120 chars, one sentence.
-- Sub: ≤ 180 chars, one to two sentences.
-- Use hedged language: "may", "appears to", "signals suggest".
-- FORBIDDEN: "definitely", "certainly", "I can see", "the image shows", "AI detected".
-- FORBIDDEN: claiming fraud with certainty.
-- If band is "safe" and visual risk is "low", be reassuring without being dismissive.
-- If band is "danger", warn clearly but avoid alarmism.
-- For elevated visual risk: you may say "the page's appearance resembles known phishing patterns."
-- Do NOT mention machine learning, neural networks, or computer vision.
+Rules, and why they matter:
+- Use only the facts given. Inventing a reason, even a plausible one, makes the result impossible to check.
+- Match the verdict's strength. "safe" with low visual risk can be reassuring without promising anything. "danger" can be direct: tell the shopper not to enter payment details. "caution" says what to double-check.
+- Hedge findings that are signals, not proof: "appears to", "resembles". Never claim fraud with certainty.
+- If visual risk is elevated you may say the page's appearance resembles known phishing patterns.
+- Never mention scores, probabilities, models, AI, machine learning or computer vision.
+- No dashes as punctuation. Use periods and commas.`;
 
-Return ONLY this JSON (no markdown, no commentary):
-{"headline": "...", "sub": "..."}`;
+  const facts = `Overall risk band: ${band}
+Visual risk level: ${visualBand}
+Decision explanation: ${decisionExplanation}`;
 
   try {
     const anthropic = getAnthropic();
-    const msg = await Promise.race([
-      anthropic.messages.create({
-        model:      'claude-haiku-4-5',
-        max_tokens: 300,
-        messages:   [{ role: 'user', content: prompt }],
-      }),
-      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000)),
-    ]);
+    const msg = await anthropic.messages.create(
+      {
+        model:      EXPLANATION_MODEL,
+        max_tokens: 1000, // room for adaptive thinking plus two short strings
+        system,
+        messages:   [{ role: 'user', content: facts }],
+        output_config: {
+          effort: 'low',
+          format: {
+            type: 'json_schema',
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['headline', 'sub'],
+              properties: { headline: { type: 'string' }, sub: { type: 'string' } },
+            },
+          },
+        },
+      },
+      { timeout: 3000, maxRetries: 0 },
+    );
 
-    const text = (msg as Anthropic.Message).content
-      .filter(b => b.type === 'text')
-      .map(b => (b as Anthropic.TextBlock).text)
+    if (msg.stop_reason !== 'end_turn') return { ...templateFallback, usedLlm: false, llmFallback: true };
+    const text = msg.content
+      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+      .map(b => b.text)
       .join('');
 
-    const parsed = JSON.parse(text) as { headline?: string; sub?: string };
+    const parsed = JSON.parse(text) as { headline?: unknown; sub?: unknown };
     if (typeof parsed.headline === 'string' && typeof parsed.sub === 'string') {
       return {
-        headline:    parsed.headline.slice(0, 120),
-        sub:         parsed.sub.slice(0, 180),
+        headline:    stripDashes(parsed.headline).slice(0, 120),
+        sub:         stripDashes(parsed.sub).slice(0, 180),
         usedLlm:     true,
         llmFallback: false,
       };
@@ -231,6 +242,12 @@ Return ONLY this JSON (no markdown, no commentary):
   } catch {
     return { ...templateFallback, usedLlm: false, llmFallback: true };
   }
+}
+
+const EXPLANATION_MODEL = process.env.ANTHROPIC_EXPLANATION_MODEL || 'claude-haiku-5-5';
+
+function stripDashes(text: string): string {
+  return text.replace(/\s*[\u2013\u2014]\s*/g, ', ');
 }
 
 // ---------------------------------------------------------------------------
