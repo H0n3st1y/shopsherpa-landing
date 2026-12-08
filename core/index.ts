@@ -39,3 +39,14 @@ export { lookupMerchant, VERIFIED_MERCHANTS, type MerchantEntry } from './mercha
 export { lookupThreatFeed, type ThreatCategory, type ThreatHit } from './threat-feed.js';
 export * from './types.js';
 export { parseRdapRegistration } from './rdap.js';
+export {
+  observationsToInput,
+  quoteAppears,
+  PAYMENT_PROCESSOR_DOMAINS,
+  type PageObservations,
+  type PageContext,
+  type PageInput,
+  type PageType,
+  type PaymentMethod,
+  type ReviewFlag,
+} from './page-observations.js';

@@ -35,10 +35,39 @@ describe('verify()', () => {
     expect(withCheckout.band).toBe('safe');
   });
 
-  it('keeps the extension behaviour when hints are sent: no checkout means caution', () => {
+  it('does not flag a page just because it has no checkout form', () => {
+    // Homepages and category pages never have a checkout form.
     const r = verify({ url: 'https://some-new-store-8812.com/', pageHints: {} });
+    expect(r.verdict).toBe('unverified');
+    expect(r.evidence.some(e => e.id === 'thin_policies')).toBe(false);
+  });
+
+  it('flags a store page with no policy and no contact details as thin', () => {
+    const r = verify({
+      url: 'https://some-new-store-8812.com/',
+      pageHints: { isStorePage: true, returnPolicyFound: false, contactFound: false },
+    });
     expect(r.verdict).toBe('caution');
     expect(r.evidence.some(e => e.id === 'thin_policies')).toBe(true);
+  });
+
+  it('ignores review widget counts and large price counts on their own', () => {
+    const r = verify({
+      url: 'https://some-new-store-8812.com/',
+      pageHints: { reviewWidgetCount: 5, priceCount: 40, hasCheckoutForm: true },
+    });
+    expect(r.evidence.some(e => e.id === 'review_authenticity')).toBe(false);
+    expect(r.evidence.some(e => e.id === 'pricing_anomaly')).toBe(false);
+    expect(r.verdict).toBe('unverified');
+  });
+
+  it('flags deep brand discounts with urgency as pricing anomaly, not urgency', () => {
+    const r = verify({
+      url: 'https://some-new-store-8812.com/',
+      pageHints: { hasCheckoutForm: true, hasUrgencyMarkers: true, maxDiscountPercent: 80, deepDiscountBrands: 2 },
+    });
+    expect(r.evidence.some(e => e.id === 'pricing_anomaly')).toBe(true);
+    expect(r.evidence.some(e => e.id === 'urgency_wording')).toBe(false);
   });
 
   it('lets a payment redirect override a verified merchant', () => {
