@@ -25,6 +25,7 @@ This folder is the product. Everything else in the repo is a transport or a mark
 - `evidence.ts`: the tier-based decision rules (`decide`) and template text.
 - `signals.ts`: one function per signal, plus URL parsing.
 - `page-observations.ts`: maps what the page reader saw (lib/page-reader/) to page hints and danger evidence. Quotes must appear in the page text.
+- `original-listing.ts`: dropship detector. Picks the wholesale listing a store resells from reverse image search hits and emits weak `dropship_marker` at 3x markup or more.
 - `merchants.ts`: the verified-merchant registry.
 - `threat-feed.ts`, `threat-feed.data.ts`: blocklist lookup and the generated snapshot.
 - `rdap.ts`: pure parser for RDAP registration dates (the fetch is in `lib/domain-age.ts`).

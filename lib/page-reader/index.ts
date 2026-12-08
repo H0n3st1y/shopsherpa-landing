@@ -6,7 +6,8 @@
  * JSON returns { status: 'failed' } and the caller runs verify() on URL
  * evidence only. A page that could not be read never makes a store look safer.
  *
- * Off unless PAGE_READER_ENABLED=1 and ANTHROPIC_API_KEY is set.
+ * Off unless PAGE_READER_ENABLED=1 and ANTHROPIC_API_KEY is set. The
+ * dropship lookup (lib/original-listing.ts) has its own switch.
  */
 
 import Anthropic from '@anthropic-ai/sdk';
@@ -14,6 +15,7 @@ import { observationsToInput, type PageInput } from '@/core/index.js';
 import { fetchPage, PageFetchError, type FetchedPage } from './fetch';
 import { PAGE_READER_SYSTEM } from './prompt';
 import { PAGE_READER_SCHEMA, PageObservationsZ } from './schema';
+import { lookupOriginalListing, originalListingEnabled, type OriginalListingResult } from '@/lib/original-listing';
 
 const MODEL = process.env.PAGE_READER_MODEL || 'claude-haiku-5-5';
 const LLM_TIMEOUT_MS = 8_000;
@@ -44,15 +46,45 @@ function userMessage(page: FetchedPage): string {
   ].join('\n');
 }
 
-export async function readPage(url: string): Promise<PageReadResult> {
-  if (!pageReaderEnabled()) return { status: 'off' };
+export interface PageInspection {
+  page: PageReadResult;
+  original: OriginalListingResult;
+}
+
+/**
+ * Fetch the page once, then run the AI page reader and the dropship lookup
+ * in parallel. Either can be switched off on its own.
+ */
+export async function inspectPage(url: string, opts: { skipOriginal?: boolean } = {}): Promise<PageInspection> {
+  const wantReader = pageReaderEnabled();
+  const wantOriginal = originalListingEnabled() && !opts.skipOriginal;
+  const off = { status: 'off' } as const;
+  if (!wantReader && !wantOriginal) return { page: off, original: off };
 
   let page: FetchedPage;
   try {
     page = await fetchPage(url);
   } catch (err) {
-    return { status: 'failed', reason: err instanceof PageFetchError ? `fetch_${err.code}` : 'fetch_network' };
+    const reason = err instanceof PageFetchError ? `fetch_${err.code}` : 'fetch_network';
+    return {
+      page: wantReader ? { status: 'failed', reason } : off,
+      original: wantOriginal ? { status: 'failed', reason } : off,
+    };
   }
+
+  const [read, original] = await Promise.all([
+    wantReader ? readFetchedPage(page, url) : Promise.resolve(off),
+    wantOriginal ? lookupOriginalListing(page.product) : Promise.resolve(off),
+  ]);
+  return { page: read, original };
+}
+
+/** AI page reader only (fetches the page itself). */
+export async function readPage(url: string): Promise<PageReadResult> {
+  return (await inspectPage(url, { skipOriginal: true })).page;
+}
+
+async function readFetchedPage(page: FetchedPage, url: string): Promise<PageReadResult> {
   if (page.text.trim().length < 40) return { status: 'failed', reason: 'empty_page' };
 
   try {

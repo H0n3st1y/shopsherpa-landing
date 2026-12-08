@@ -69,3 +69,32 @@ describe('extractPage()', () => {
     expect(links.some(l => l.includes('javascript'))).toBe(false);
   });
 });
+
+describe('product extraction', () => {
+  const base = new URL('https://galaxy-glow-store.com/products/lamp');
+
+  it('reads name, image, price and currency from JSON-LD', () => {
+    const html = `<html><head><script type="application/ld+json">
+      {"@context":"https://schema.org","@graph":[{"@type":"WebSite"},{"@type":"Product","name":"Galaxy Lamp",
+       "image":["/img/lamp.jpg"],"offers":{"@type":"Offer","price":"49.99","priceCurrency":"usd"}}]}
+      </script></head><body><p>Galaxy Lamp</p></body></html>`;
+    const { product, text } = extractPage(html, base);
+    expect(product).toEqual({
+      name: 'Galaxy Lamp', imageUrl: 'https://galaxy-glow-store.com/img/lamp.jpg', price: 49.99, currency: 'USD',
+    });
+    expect(text).not.toContain('schema.org');
+  });
+
+  it('falls back to product meta tags', () => {
+    const html = `<head><meta property="og:title" content="Galaxy Lamp"><meta property="og:image" content="https://cdn.x/l.jpg">
+      <meta property="product:price:amount" content="49.99"><meta property="product:price:currency" content="USD"></head>`;
+    expect(extractPage(html, base).product).toEqual({
+      name: 'Galaxy Lamp', imageUrl: 'https://cdn.x/l.jpg', price: 49.99, currency: 'USD',
+    });
+  });
+
+  it('a page with no product data has no product', () => {
+    const html = `<head><meta property="og:image" content="https://cdn.x/hero.jpg"></head><body>Shop all</body>`;
+    expect(extractPage(html, base).product).toBeNull();
+  });
+});

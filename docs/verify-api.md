@@ -24,7 +24,12 @@ POST https://shopsherpa.org/api/v1/verify      {"url": "https://store.example/pr
     "registry": true,
     "threatFeed": true,
     "domainAge": { "status": "found", "registeredAt": "2026-12-02T00:00:00.000Z", "ageDays": 5 },
-    "pageRead": { "status": "used", "pageType": "product" }
+    "pageRead": { "status": "used", "pageType": "product" },
+    "originalListing": { "status": "found" }
+  },
+  "originalListing": {
+    "marketplace": "AliExpress", "url": "https://www.aliexpress.com/item/...", "title": "...",
+    "price": 8.5, "currency": "$", "storePrice": 49.99, "markup": 5.9, "matchConfidence": "high"
   },
   "rule": "strong_danger",
   "checkedAt": "2026-12-07T03:30:00.000Z",
@@ -59,6 +64,16 @@ With `PAGE_READER_ENABLED=1` and `ANTHROPIC_API_KEY` set, the server fetches the
 New evidence it can produce: `agent_manipulation` (strong), `invalid_payment_dest` (strong, payment only by crypto, gift card, wire or P2P apps), `checkout_redirect` (strong, payment link to an unrelated domain), `brand_claim_mismatch` (medium), `review_authenticity` (medium), `pricing_anomaly` (medium), `urgency_wording` and `thin_policies` (weak).
 
 `checks.pageRead.status` is `used`, `failed` (with a `reason`) or `off`. A failed read falls back to URL evidence only and never makes a result safer. The fetch blocks private and internal addresses, allows ports 80 and 443 only, 3 redirects, 5 seconds and 2 MB. Expect up to about 10 extra seconds per call while it is on.
+
+### Original listing: dropship detector (off by default)
+
+With `ORIGINAL_LISTING_ENABLED=1` and `SERPAPI_API_KEY` set, the server reads the product photo and price from the page (JSON-LD or product meta tags), runs a Google Lens reverse image search through SerpApi, and looks for the same item on wholesale marketplaces (AliExpress, Alibaba, 1688, Temu, DHgate, Made-in-China, Banggood, CJdropshipping).
+
+- `originalListing` is the cheapest wholesale match in the store's currency, or `null`. `matchConfidence` is `high` when the product titles agree as well as the photo, `medium` for a photo-only match.
+- A `high` match at 3x markup or more adds a **weak** `dropship_marker`. Dropshipping is legal, so on its own this gives `caution` at most, never `danger`.
+- ShopSherpa never redirects anyone. The agent decides whether to offer the original listing to the person.
+- `checks.originalListing.status`: `found`, `not_found`, `no_product` (no single product with a price on the page), `failed` (with `reason`) or `off`.
+- Skipped for registry merchants. Each uncached lookup costs one SerpApi search; results are cached per image for 24 hours per server instance.
 
 ## Errors
 
