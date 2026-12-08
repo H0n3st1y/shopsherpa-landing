@@ -15,9 +15,9 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { verify, VerifyInputError, parseUrl } from '@/core/index.js';
+import { verify, VerifyInputError, parseUrl, lookupMerchant, dropshipEvidence } from '@/core/index.js';
 import { lookupDomainAge } from '@/lib/domain-age';
-import { readPage } from '@/lib/page-reader';
+import { inspectPage } from '@/lib/page-reader';
 import { getClientIp, networkBucket } from '@/lib/security/ip';
 import { apiRateLimit } from '@/lib/security/api-rate-limit';
 import { safeLogError } from '@/lib/security/response';
@@ -87,15 +87,25 @@ async function handle(req: NextRequest, rawUrl: string) {
     return json({ error: 'invalid_url', message: 'url must be an absolute http(s) URL' }, 400);
   }
 
-  const [age, page] = await Promise.all([lookupDomainAge(domain), readPage(rawUrl)]);
+  // Registry merchants are the sellers themselves: skip the paid image search.
+  const [age, { page, original }] = await Promise.all([
+    lookupDomainAge(domain),
+    inspectPage(rawUrl, { skipOriginal: Boolean(lookupMerchant(domain)) }),
+  ]);
   if (page.status === 'failed') console.warn('[page-reader]', domain, page.reason);
+  if (original.status === 'failed') console.warn('[original-listing]', domain, original.reason);
+
+  const listing = original.status === 'found' ? original.listing : null;
+  const dropship = dropshipEvidence(listing);
+  const pageInput = page.status === 'used' ? page.input : null;
 
   let result;
   try {
     result = verify({
       url: rawUrl,
       domainAge: age.status === 'found' ? age.age : null,
-      ...(page.status === 'used' ? page.input : {}),
+      ...(pageInput ? { pageHints: pageInput.pageHints } : {}),
+      extraEvidence: [...(pageInput?.extraEvidence ?? []), ...(dropship ? [dropship] : [])],
     });
   } catch (err) {
     if (err instanceof VerifyInputError) {
@@ -126,7 +136,13 @@ async function handle(req: NextRequest, rawUrl: string) {
         : page.status === 'failed'
           ? { status: 'failed', reason: page.reason }
           : { status: 'off' },
+      originalListing: original.status === 'failed'
+        ? { status: 'failed', reason: original.reason }
+        : { status: original.status },
     },
+    // The wholesale listing this store appears to resell, if found. An agent
+    // can offer it to the person; ShopSherpa never redirects on its own.
+    originalListing: listing,
     rule:       result.rule,
     checkedAt:  new Date().toISOString(),
     apiVersion: API_VERSION,

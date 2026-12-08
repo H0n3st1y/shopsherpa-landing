@@ -25,9 +25,20 @@ const MAX_REDIRECTS = 3;
 const MAX_TEXT_CHARS = 40_000;
 const MAX_LINKS = 60;
 
+/** Main product on the page, from JSON-LD or Open Graph / product meta tags. */
+export interface PageProduct {
+  name: string | null;
+  imageUrl: string | null;
+  price: number | null;
+  /** ISO 4217 code when the page gives one, e.g. "USD". */
+  currency: string | null;
+}
+
 export interface FetchedPage {
   requestUrl: string;
   finalUrl: string;
+  /** null when the page names no single product (home or category pages). */
+  product: PageProduct | null;
   /** Visible text plus alt/title/aria-label text and hidden text, capped. */
   text: string;
   /** "kind | domain | url" lines for forms, iframes and payment-looking links. */
@@ -166,8 +177,8 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
     }
     if (res.status < 200 || res.status >= 300) throw new PageFetchError('http_error');
     if (!/html|xml/i.test(res.contentType)) throw new PageFetchError('not_html');
-    const { text, links } = extractPage(res.body, url);
-    return { requestUrl: rawUrl, finalUrl: url.toString(), text, links };
+    const { text, links, product } = extractPage(res.body, url);
+    return { requestUrl: rawUrl, finalUrl: url.toString(), product, text, links };
   }
 }
 
@@ -180,8 +191,11 @@ const BLOCK_TAGS = new Set(['p', 'div', 'br', 'li', 'tr', 'h1', 'h2', 'h3', 'h4'
 const PAYMENT_HINT = /pay|checkout|cart|order|billing|purchase|buy/i;
 
 /** Exported for tests. */
-export function extractPage(html: string, base: URL): { text: string; links: string[] } {
+export function extractPage(html: string, base: URL): { text: string; links: string[]; product: PageProduct | null } {
   const parts: string[] = [];
+  const meta: Record<string, string> = {};
+  const ldBlocks: string[] = [];
+  let ldBuf: string | null = null;
   const links = new Set<string>();
   let skipDepth = 0;
   let title = '';
@@ -201,7 +215,13 @@ export function extractPage(html: string, base: URL): { text: string; links: str
   const parser = new Parser({
     onopentag(name, attrs) {
       if (name === 'title') inTitle = true;
+      if (name === 'meta') {
+        const key = (attrs.property || attrs.name || attrs.itemprop || '').toLowerCase();
+        if (key && attrs.content && !(key in meta)) meta[key] = attrs.content.trim();
+      }
+      if (name === 'script' && (attrs.type || '').toLowerCase() === 'application/ld+json') ldBuf = '';
       if (SKIP_TAGS.has(name)) { skipDepth++; return; }
+      if (skipDepth > 0) return;
       if (BLOCK_TAGS.has(name)) parts.push('\n');
       for (const a of ['alt', 'title', 'aria-label', 'placeholder']) {
         const v = attrs[a];
@@ -214,12 +234,14 @@ export function extractPage(html: string, base: URL): { text: string; links: str
     },
     ontext(data) {
       if (inTitle) title += data;
+      if (ldBuf !== null && ldBuf.length < 200_000) ldBuf += data;
       if (skipDepth > 0) return;
       parts.push(data);
       if (anchorHref !== null) anchorText += data;
     },
     onclosetag(name) {
       if (name === 'title') inTitle = false;
+      if (name === 'script' && ldBuf !== null) { ldBlocks.push(ldBuf); ldBuf = null; }
       if (SKIP_TAGS.has(name)) { skipDepth = Math.max(0, skipDepth - 1); return; }
       if (name === 'a' && anchorHref !== null) {
         if (PAYMENT_HINT.test(anchorHref) || PAYMENT_HINT.test(anchorText)) addLink('payment', anchorHref);
@@ -236,5 +258,76 @@ export function extractPage(html: string, base: URL): { text: string; links: str
     .replace(/ *\n[\n ]*/g, '\n')
     .trim();
   const text = (title.trim() ? `Title: ${title.trim()}\n` : '') + body;
-  return { text: text.slice(0, MAX_TEXT_CHARS), links: [...links] };
+  return { text: text.slice(0, MAX_TEXT_CHARS), links: [...links], product: extractProduct(ldBlocks, meta, base) };
+}
+
+// ---------------------------------------------------------------------------
+// Product (JSON-LD first, then meta tags)
+// ---------------------------------------------------------------------------
+
+type Json = Record<string, unknown>;
+
+function asArray<T>(v: T | T[] | undefined | null): T[] {
+  return v == null ? [] : Array.isArray(v) ? v : [v];
+}
+
+function findProducts(node: unknown, out: Json[], depth = 0): void {
+  if (depth > 6 || node == null || typeof node !== 'object') return;
+  if (Array.isArray(node)) { for (const n of node) findProducts(n, out, depth + 1); return; }
+  const obj = node as Json;
+  const types = asArray(obj['@type'] as string | string[]).map(t => String(t).toLowerCase());
+  if (types.includes('product') || types.includes('productgroup')) out.push(obj);
+  for (const key of ['@graph', 'mainEntity', 'itemListElement', 'item']) findProducts(obj[key], out, depth + 1);
+}
+
+function toNumber(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const n = Number(v.replace(/[^0-9.]/g, ''));
+    return v.trim() && Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+function absUrl(raw: unknown, base: URL): string | null {
+  const s = typeof raw === 'string' ? raw
+    : raw && typeof raw === 'object' && typeof (raw as Json).url === 'string' ? (raw as Json).url as string
+    : null;
+  if (!s) return null;
+  try {
+    const u = new URL(s, base);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null;
+  } catch { return null; }
+}
+
+/** Exported for tests. */
+export function extractProduct(ldBlocks: string[], meta: Record<string, string>, base: URL): PageProduct | null {
+  const products: Json[] = [];
+  for (const block of ldBlocks) {
+    try { findProducts(JSON.parse(block), products); } catch { /* bad JSON-LD is common */ }
+  }
+  const p = products[0];
+  if (p) {
+    const offer = (asArray(p.offers as Json | Json[]).find(o => o && typeof o === 'object') ?? {}) as Json;
+    const price = toNumber(offer.price) ?? toNumber(offer.lowPrice) ??
+      toNumber((asArray(offer.priceSpecification as Json | Json[])[0] ?? {}).price);
+    const currency = typeof offer.priceCurrency === 'string' ? offer.priceCurrency.toUpperCase() : null;
+    return {
+      name: typeof p.name === 'string' ? p.name.trim().slice(0, 200) : null,
+      imageUrl: absUrl(asArray(p.image as unknown)[0], base),
+      price,
+      currency,
+    };
+  }
+
+  // Meta fallback: only count it as a product page when a price is present.
+  const price = toNumber(meta['product:price:amount'] ?? meta['og:price:amount']);
+  if (price === null) return null;
+  const currency = meta['product:price:currency'] ?? meta['og:price:currency'] ?? null;
+  return {
+    name: meta['og:title']?.slice(0, 200) ?? null,
+    imageUrl: absUrl(meta['og:image'] ?? meta['twitter:image'], base),
+    price,
+    currency: currency ? currency.toUpperCase() : null,
+  };
 }

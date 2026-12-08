@@ -50,3 +50,14 @@ export {
   type PaymentMethod,
   type ReviewFlag,
 } from './page-observations.js';
+export {
+  findOriginalListing,
+  dropshipEvidence,
+  currencySymbol,
+  titleOverlap,
+  WHOLESALE_MARKETPLACES,
+  DROPSHIP_MARKUP_THRESHOLD,
+  type ImageMatch,
+  type StoreProduct,
+  type OriginalListing,
+} from './original-listing.js';
