@@ -24,8 +24,11 @@ This folder is the product. Everything else in the repo is a transport or a mark
 - `verify.ts`: the entry point. Transports call this.
 - `evidence.ts`: the tier-based decision rules (`decide`) and template text.
 - `signals.ts`: one function per signal, plus URL parsing.
+- `page-observations.ts`: maps what the page reader saw (lib/page-reader/) to page hints and danger evidence. Quotes must appear in the page text.
+- `original-listing.ts`: dropship detector. Picks the wholesale listing a store resells from reverse image search hits and emits weak `dropship_marker` at 3x markup or more.
 - `merchants.ts`: the verified-merchant registry.
 - `threat-feed.ts`, `threat-feed.data.ts`: blocklist lookup and the generated snapshot.
+- `rdap.ts`: pure parser for RDAP registration dates (the fetch is in `lib/domain-age.ts`).
 - `types.ts`: shared types and band metadata.
 
 ## Known gaps (next steps for the Verify API)
@@ -33,4 +36,4 @@ This folder is the product. Everything else in the repo is a transport or a mark
 - The merchant registry is 10 big brands, all `.com`. `trusted` will be rare until it grows.
 - The threat feed is a static snapshot and the ingest script is not in this repo.
 - `parseUrl` handles common two-label suffixes (co.uk, com.au, ...), not the full Public Suffix List.
-- No domain age, WHOIS, or certificate data yet. Those are the next signals worth adding.
+- Domain age (RDAP) is in; WHOIS privacy, certificate and hosting data are not.

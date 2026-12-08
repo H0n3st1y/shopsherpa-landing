@@ -7,8 +7,9 @@
  * Evidence tiers
  * ──────────────
  *   strong_safe    verified merchant, long-lived brand domain, allowed checkout
- *   strong_danger  known malicious feed hit (phishing/scam-shop), spoof pattern, checkout redirect
- *   medium         visual-risk model, review authenticity, pricing anomaly
+ *   strong_danger  known malicious feed hit (phishing/scam-shop), spoof pattern, checkout redirect,
+ *                  irreversible-only payment, text that tries to manipulate AI agents
+ *   medium         visual-risk model, review authenticity, pricing anomaly, brand claim mismatch
  *   weak           urgency wording, risky TLD, dropship marker, thin policies / contact info
  *
  * Decision rules (applied in priority order)
@@ -74,15 +75,18 @@ export type EvidenceId =
   | 'spoof_pattern'             // registrable domain matches impersonation pattern
   | 'checkout_redirect'         // payment redirects to an unrelated domain
   | 'invalid_payment_dest'      // payment destination is clearly wrong / mismatched
+  | 'agent_manipulation'        // page text addresses AI agents to change how it is judged
   // ── medium ───────────────────────────────────────────────────────────────
   | 'visual_risk'               // binary visual-risk CNN result (danger or caution)
-  | 'review_authenticity'       // review widget count / authenticity heuristic
-  | 'pricing_anomaly'           // many discounted prices combined with urgency
+  | 'review_authenticity'       // 2+ observed fake-review red flags
+  | 'pricing_anomaly'           // deep brand discounts combined with urgency
+  | 'brand_claim_mismatch'      // page claims to be a brand's official store on an unrelated domain
   // ── weak ─────────────────────────────────────────────────────────────────
   | 'urgency_wording'           // urgency markers without corroborating pricing
   | 'risky_tld'                 // TLD disproportionately abused by scam stores
   | 'dropship_marker'           // dropship/reship storefront fingerprint (legal-but-higher-risk)
-  | 'thin_policies';            // no visible return policy or contact info
+  | 'thin_policies'             // no visible return policy or contact info
+  | 'young_domain';             // registrable domain registered recently (RDAP)
 
 /** Which rule produced this verdict. Used for explanation and auditability. */
 export type DecisionRule =
